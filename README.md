@@ -12,6 +12,19 @@
 
 The public demo uses fictional data in the browser. Reloading resets changes. The [FastAPI backend](backend/) runs separately and stores records in SQLite.
 
+### Reproduce a decision
+
+Run `python -m scripts.scope_matrix` from the repository root after installing the backend requirements. The [eight cases](scripts/scope_matrix.py) use the same verified agreement for a fictional voice and motion advertisement. Only commercial permission, voice scope and motion scope change.
+
+| Change from the fully verified case | Expected routing | Why |
+| --- | --- | --- |
+| No change | Approve | The prototype finds no blocking rule or missing field. |
+| Commercial permission denied | Reject | R-01 overrides the score. |
+| Voice permission expired | Manual review | R-06 identifies the voice evidence gap. |
+| Motion permission unknown, performance verified | Manual review | R-06 checks each requested medium separately. |
+
+The browser intake simplifies the scope fields by deriving media verification from the selected agreement. Use the canonical Python or JavaScript input for independent media permissions. This exercise holds dates and territory fixed and does not establish real-world clearance.
+
 ### Check the implementation
 
 The browser and API share [13 rule definitions](rules/rules.json). The browser uses [generated metadata](web/rules-data.js) and [JavaScript conditions](web/rules-engine.js). The [parity tests](tests/test_engine_parity.py) compare both implementations on 600 generated inputs, four demo cases and the canonical examples. They check which rules fire, the score, risk level, decision and reviewer path. Agreement between implementations alone cannot establish legal compliance.

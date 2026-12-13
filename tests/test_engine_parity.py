@@ -193,3 +193,19 @@ def test_independent_permission_oracles() -> None:
         assert actual["decision"] == decision
         assert actual["rule_ids"] == rules
         assert actual["missing_information"] == ([gap] if gap else [])
+
+
+def test_scope_matrix_decision_precedence() -> None:
+    from scripts.scope_matrix import cases, snapshot
+
+    inputs = list(cases())
+    rows = snapshot()["rows"]
+    assert len({row["id"] for row in rows}) == 8
+    for case, row, js in zip(inputs, rows, run_js(inputs, [])["canonical"], strict=True):
+        assert js == backend(case)
+        consent = case["consent"]
+        blocked = consent["commercial_use_authorized"] == "no"
+        incomplete = consent["voice_scope"] == "expired" or consent["motion_scope"] == "unknown"
+        assert row["decision"] == ("reject" if blocked else "manual_review" if incomplete else "approve")
+        assert row["rules"] == (["R-01"] if blocked else []) + (["R-06"] if incomplete else [])
+        assert row["score"] == 5 * blocked + 3 * incomplete
