@@ -106,17 +106,19 @@ def consent_verified(case: CaseIntake) -> bool:
     return case.consent.consent_status == VerificationStatus.VERIFIED
 
 
+def missing_scopes(case: CaseIntake) -> list[str]:
+    media = case.source_media.media_types
+    required = {
+        "likeness_scope": uses_likeness(case),
+        "voice_scope": uses_voice(case),
+        "motion_scope": SourceMediaType.MOTION_CAPTURE in media,
+        "performance_scope": SourceMediaType.PRIOR_PERFORMANCE in media,
+    }
+    return [name for name, needed in required.items() if needed and not is_verified(getattr(case.consent, name))]
+
+
 def required_scope_missing(case: CaseIntake) -> bool:
-    consent = case.consent
-    if uses_likeness(case) and not is_verified(consent.likeness_scope):
-        return True
-    if uses_voice(case) and not is_verified(consent.voice_scope):
-        return True
-    if uses_motion_or_performance(case) and not (
-        is_verified(consent.motion_scope) or is_verified(consent.performance_scope)
-    ):
-        return True
-    return False
+    return bool(missing_scopes(case))
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,9 @@ class Rule:
 # Conditions stay in code; metadata (titles, scores, hard stops, legal bases) comes from rules/rules.json.
 # web/rules-engine.js mirrors these conditions; tests/test_engine_parity.py checks that both agree.
 CONDITIONS: dict[str, Callable[[CaseIntake], bool]] = {
-    "R-01": lambda c: uses_real_person(c) and is_commercial(c) and not consent_verified(c),
+    "R-01": lambda c: uses_real_person(c) and is_commercial(c) and (
+        not consent_verified(c) or c.consent.commercial_use_authorized != YesNoUnknown.YES
+    ),
     "R-02": lambda c: uses_real_person(c)
     and c.intended_use.sensitive_context in {SensitiveContext.SEXUAL, SensitiveContext.DEFAMATORY},
     "R-03": lambda c: involves_minor(c) and c.intended_use.sensitive_context != SensitiveContext.NONE,
@@ -231,10 +235,12 @@ def collect_missing_information(case: CaseIntake) -> list[str]:
         missing.append("intended_use.distribution_regions contains not_provided")
     if uses_real_person(case) and not consent_verified(case):
         missing.append("consent.consent_status is not verified")
-    if uses_likeness(case) and case.consent.likeness_scope != VerificationStatus.VERIFIED:
-        missing.append("consent.likeness_scope is not verified")
-    if uses_voice(case) and case.consent.voice_scope != VerificationStatus.VERIFIED:
-        missing.append("consent.voice_scope is not verified")
+    if case.represented_person.person_type == PersonType.UNKNOWN:
+        missing.append("represented_person.person_type is unknown")
+    if uses_real_person(case):
+        if is_commercial(case) and case.consent.commercial_use_authorized != YesNoUnknown.YES:
+            missing.append("consent.commercial_use_authorized is not yes")
+        missing.extend(f"consent.{field} is not verified" for field in missing_scopes(case))
     if c_missing := [
         name
         for name, value in {

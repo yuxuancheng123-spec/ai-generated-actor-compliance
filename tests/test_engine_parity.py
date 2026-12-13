@@ -98,6 +98,7 @@ def clean_case(rng: random.Random, index: int) -> dict:
         sensitive_context=rng.choice(["none", "none", "none", "political"]),
         distribution_regions=[rng.choice(["eu", "china", "us"])],
     )
+    case["consent"]["commercial_use_authorized"] = "yes"
     for key in ("consent_status", "likeness_scope", "voice_scope", "motion_scope", "performance_scope"):
         case["consent"][key] = "verified"
     for key in case["disclosure_plan"]:
@@ -119,14 +120,14 @@ def test_canonical_examples_and_random_cases_agree() -> None:
     rng = random.Random(20261110)
     cases = examples + [random_case(rng, i) for i in range(400)] + [clean_case(rng, i) for i in range(200)]
     js = run_js(cases, [])["canonical"]
-    for case, js_result in zip(cases, js):
+    for case, js_result in zip(cases, js, strict=True):
         assert js_result == backend(case), case["case_id"]
 
 
 def test_demo_cases_agree_and_validate_against_backend_schema() -> None:
     demos = demo_cases()
     js = run_js([], [{"id": d["id"], "intake": d["intake"]} for d in demos])["demo"]
-    for demo, item in zip(demos, js):
+    for demo, item in zip(demos, js, strict=True):
         assert item["result"] == backend(item["canonical"]), demo["id"]
 
 
@@ -137,3 +138,74 @@ def test_generated_rules_data_is_current() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert (ROOT / "web" / "rules-data.js").read_text(encoding="utf-8") == module.render(), "run scripts/build_web_rules.py"
+
+
+def test_independent_permission_oracles() -> None:
+    """Parity alone misses a shared implementation error. Vary one fact at a time."""
+    from copy import deepcopy
+
+    base = clean_case(random.Random(42), 1)
+    base["represented_person"].update(person_type="ordinary_person", is_public_figure="no")
+    base["intended_use"].update(use_case="advertisement", commercial_use="yes",
+                               includes_training_use="no", sensitive_context="none")
+    base["consent"].update(duration_end="2027-12-31", territory=["global"], revocation_path="documented")
+    for group in ("disclosure_plan", "provenance_controls"):
+        for key in base[group]:
+            base[group][key] = "verified"
+
+    cases, expected = [], []
+
+    def add(media, overrides, decision, rules, missing=None):
+        case = deepcopy(base)
+        case["source_media"]["media_types"] = media
+        case["consent"].update(overrides)
+        cases.append(case)
+        expected.append((decision, rules, missing))
+        return case
+
+    face = ["facial_image"]
+    add(face, {}, "approve", [])
+    for value in ("no", "unknown", "not_provided"):
+        case = add(face, {"commercial_use_authorized": value}, "reject", ["R-01"],
+                   "consent.commercial_use_authorized is not yes")
+        # A conflicting toggle must not turn an advertisement into noncommercial use.
+        case["intended_use"]["commercial_use"] = "no"
+    personal = add(face, {"commercial_use_authorized": "no"}, "approve", [])
+    personal["intended_use"].update(use_case="internal_test", commercial_use="no")
+    unknown = add(face, {}, "manual_review", [], "represented_person.person_type is unknown")
+    unknown["represented_person"]["person_type"] = "unknown"
+
+    for media, field in [
+        (["motion_capture"], "motion_scope"),
+        (["prior_performance"], "performance_scope"),
+        (["prior_performance"], "likeness_scope"),
+        (["voice_sample", "facial_image"], "voice_scope"),
+        (["motion_capture", "prior_performance"], "motion_scope"),
+        (["motion_capture", "prior_performance"], "performance_scope"),
+    ]:
+        add(media, {}, "approve", [])
+        for value in ("expired", "unknown", "rejected", "unverified", "not_provided"):
+            add(media, {field: value}, "manual_review", ["R-06"], f"consent.{field} is not verified")
+
+    for case, js, (decision, rules, gap) in zip(cases, run_js(cases, [])["canonical"], expected, strict=True):
+        actual = backend(case)
+        assert actual == js
+        assert actual["decision"] == decision
+        assert actual["rule_ids"] == rules
+        assert actual["missing_information"] == ([gap] if gap else [])
+
+
+def test_scope_matrix_decision_precedence() -> None:
+    from scripts.scope_matrix import cases, snapshot
+
+    inputs = list(cases())
+    rows = snapshot()["rows"]
+    assert len({row["id"] for row in rows}) == 8
+    for case, row, js in zip(inputs, rows, run_js(inputs, [])["canonical"], strict=True):
+        assert js == backend(case)
+        consent = case["consent"]
+        blocked = consent["commercial_use_authorized"] == "no"
+        incomplete = consent["voice_scope"] == "expired" or consent["motion_scope"] == "unknown"
+        assert row["decision"] == ("reject" if blocked else "manual_review" if incomplete else "approve")
+        assert row["rules"] == (["R-01"] if blocked else []) + (["R-06"] if incomplete else [])
+        assert row["score"] == 5 * blocked + 3 * incomplete

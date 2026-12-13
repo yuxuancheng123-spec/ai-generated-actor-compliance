@@ -1,5 +1,5 @@
 {
-  "version": "actor-compliance-rules-2026-11-10",
+  "version": "actor-compliance-rules-2026-12-13",
   "notice": "Single source of rule metadata for the FastAPI backend (backend/app/rules.py) and the static demo (web/rules-engine.js, via web/rules-data.js). Conditions live in code in both engines; tests/test_engine_parity.py checks that they agree. Legal bases are the author's research mapping, not legal advice.",
   "framework_link": "Norm IDs refer to the China AIGC Legal-Clause-to-Control Framework (github.com/yuxuancheng123-spec/china-aigc-compliance-evidence).",
   "rules": [
