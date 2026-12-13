@@ -18,14 +18,12 @@
   const VERIFIED = "verified";
   const REAL_PERSON = new Set(["self", "ordinary_person", "performer", "public_figure", "political_figure", "minor"]);
   const LIKENESS_MEDIA = new Set(["facial_image", "video_clip", "prior_performance"]);
-  const MOTION_MEDIA = new Set(["motion_capture", "prior_performance"]);
   const MISSING = new Set(["not_provided", "unknown", "unverified"]);
 
   const media = (c) => new Set(c.source_media.media_types);
   const usesRealPerson = (c) => REAL_PERSON.has(c.represented_person.person_type);
   const usesVoice = (c) => media(c).has("voice_sample");
   const usesLikeness = (c) => [...media(c)].some((m) => LIKENESS_MEDIA.has(m));
-  const usesMotionOrPerformance = (c) => [...media(c)].some((m) => MOTION_MEDIA.has(m));
   const isCommercial = (c) =>
     c.intended_use.commercial_use === "yes" || ["advertisement", "virtual_influencer"].includes(c.intended_use.use_case);
   const involvesPublicFigure = (c) =>
@@ -38,24 +36,27 @@
   };
   const consentVerified = (c) =>
     c.represented_person.person_type === "fully_synthetic" || c.consent.consent_status === VERIFIED;
-  const requiredScopeMissing = (c) => {
-    const s = c.consent;
-    if (usesLikeness(c) && s.likeness_scope !== VERIFIED) return true;
-    if (usesVoice(c) && s.voice_scope !== VERIFIED) return true;
-    if (usesMotionOrPerformance(c) && !(s.motion_scope === VERIFIED || s.performance_scope === VERIFIED)) return true;
-    return false;
+  const missingScopes = (c) => {
+    const required = {
+      likeness_scope: usesLikeness(c),
+      voice_scope: usesVoice(c),
+      motion_scope: media(c).has("motion_capture"),
+      performance_scope: media(c).has("prior_performance"),
+    };
+    return Object.keys(required).filter((name) => required[name] && c.consent[name] !== VERIFIED);
   };
   const sensitive = (c) => c.intended_use.sensitive_context;
 
   const CONDITIONS = {
-    "R-01": (c) => usesRealPerson(c) && isCommercial(c) && !consentVerified(c),
+    "R-01": (c) => usesRealPerson(c) && isCommercial(c) &&
+      (!consentVerified(c) || c.consent.commercial_use_authorized !== "yes"),
     "R-02": (c) => usesRealPerson(c) && ["sexual", "defamatory"].includes(sensitive(c)),
     "R-03": (c) => involvesMinor(c) && sensitive(c) !== "none",
     "R-04": (c) => involvesPublicFigure(c) && (isCommercial(c) || c.intended_use.use_case === "political_message"),
     "R-05": (c) =>
       c.consent.training_use_authorized !== "yes" &&
       (c.intended_use.use_case === "model_training" || c.intended_use.includes_training_use === "yes"),
-    "R-06": (c) => usesRealPerson(c) && consentVerified(c) && requiredScopeMissing(c),
+    "R-06": (c) => usesRealPerson(c) && consentVerified(c) && missingScopes(c).length > 0,
     "R-07": (c) => c.disclosure_plan.visible_label !== VERIFIED,
     "R-08": (c) => includesRegion(c, "china") && c.disclosure_plan.machine_readable_metadata !== VERIFIED,
     "R-09": (c) =>
@@ -82,8 +83,13 @@
       missing.push("intended_use.distribution_regions contains not_provided");
     }
     if (usesRealPerson(c) && !consentVerified(c)) missing.push("consent.consent_status is not verified");
-    if (usesLikeness(c) && c.consent.likeness_scope !== VERIFIED) missing.push("consent.likeness_scope is not verified");
-    if (usesVoice(c) && c.consent.voice_scope !== VERIFIED) missing.push("consent.voice_scope is not verified");
+    if (c.represented_person.person_type === "unknown") missing.push("represented_person.person_type is unknown");
+    if (usesRealPerson(c)) {
+      if (isCommercial(c) && c.consent.commercial_use_authorized !== "yes") {
+        missing.push("consent.commercial_use_authorized is not yes");
+      }
+      for (const field of missingScopes(c)) missing.push(`consent.${field} is not verified`);
+    }
     for (const key of ["visible_label", "machine_readable_metadata", "watermark"]) {
       if (MISSING.has(c.disclosure_plan[key])) missing.push(`disclosure_plan.${key} is not verified`);
     }
