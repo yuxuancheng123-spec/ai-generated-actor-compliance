@@ -1,17 +1,22 @@
-# AI-Generated Actor and Deepfake Content Compliance Assessment
+# AI-Generated Actor Compliance Assessment
 
-Chinese title: AI生成演员与深度伪造内容合规评估：面向合成媒体平台的授权、标识与治理控制
+[Open the review queue](https://yuxuancheng123-spec.github.io/ai-generated-actor-compliance/web/) · [中文演示](https://yuxuancheng123-spec.github.io/ai-generated-actor-compliance/web/demo.zh.html) · [Rulebook](rules/rules.json) · [Run the API](#run-the-fastapi-reference-backend) · [Portfolio](https://yuxuan-cheng-portfolio-next.vercel.app)
 
-English title: Compliance Assessment for AI-Generated Actors and Deepfake Content: Consent, Labeling, Privacy Engineering, and Governance Controls for Synthetic Media Platforms
+**Can a production team use a performer’s voice to train a model?** This prototype shows how a reviewer can inspect the request, check authorization evidence and decide who should review the case next.
 
-## Project Overview
+### Try a case
 
-This project evaluates a fictional AI actor / synthetic media platform that allows creators, brands, and production teams to generate digital performances from real face, voice, motion, video, and consent records. The project now has two layers:
+1. Open the English review queue and select the voice-model training request.
+2. Compare the proposed use in **Intake** with the documents in **Evidence**. Check **Risks** for unresolved findings.
+3. Open **Tasks** and **Approvals** to see what still needs attention. Compare the case with the approved performer example.
 
-- A product-facing GitHub Pages demo that runs entirely in the browser;
-- A FastAPI reference implementation that models canonical intake schema, rule evaluation, SQLite records, reports, role-aware review actions, retention, soft deletion, and audit logs.
+The public demo uses fictional data in the browser. Reloading resets changes. The [FastAPI backend](backend/) runs separately and stores records in SQLite.
 
-The deployed GitHub Pages demo runs client-side and does not call the Python backend, but **both use one rulebook**: rule metadata lives in [rules/rules.json](rules/rules.json), the backend loads it directly, and the demo loads a generated copy ([web/rules-data.js](web/rules-data.js)) through a JavaScript port of the rule conditions ([web/rules-engine.js](web/rules-engine.js)). [tests/test_engine_parity.py](tests/test_engine_parity.py) runs both engines on the canonical examples, the four demo cases, and 600 random cases and fails on any difference in triggered rules, score, risk level, decision, or reviewer path.
+### Check the implementation
+
+The browser and API share [13 rule definitions](rules/rules.json). The browser uses [generated metadata](web/rules-data.js) and [JavaScript conditions](web/rules-engine.js). The [parity tests](tests/test_engine_parity.py) compare both implementations on 600 generated inputs, four demo cases and the canonical examples. They check which rules fire, the score, risk level, decision and reviewer path. Agreement between implementations alone cannot establish legal compliance.
+
+For the separate research question of how a legal clause becomes a testable evidence requirement, see the [China AIGC Legal-Clause-to-Control Framework](https://github.com/yuxuancheng123-spec/china-aigc-compliance-evidence).
 
 ## Static Workflow Prototype
 
@@ -31,19 +36,10 @@ Prototype boundary:
 - Evidence upload, identity authentication, role enforcement, notifications, and multi-user collaboration are represented as workflow states only.
 - The FastAPI reference backend, canonical Pydantic schema, SQLite records, rules engine, and audit model remain the implementation path for replacing the static data layer in a future integration.
 
-Static workflow prototype using demo data. The FastAPI reference backend is not connected to this GitHub Pages deployment.
-
-## Screenshot and Demo
-
-The live static workflow is available at [GitHub Pages](https://yuxuancheng123-spec.github.io/ai-generated-actor-compliance/web/). A current interface screenshot can be added here when a stable product capture is available; no placeholder image is included so the README does not misrepresent the prototype.
-
 ## Quick Links
 
 | Link | URL |
 |---|---|
-| Compliance repository | <https://github.com/yuxuancheng123-spec/ai-generated-actor-compliance> |
-| English GitHub Pages demo | <https://yuxuancheng123-spec.github.io/ai-generated-actor-compliance/web/> |
-| Chinese GitHub Pages demo | <https://yuxuancheng123-spec.github.io/ai-generated-actor-compliance/web/demo.zh.html> |
 | Final assessment report | [docs/09_final_compliance_assessment_report.md](docs/09_final_compliance_assessment_report.md) |
 | Technical architecture | [docs/11_privacy_engineering_technical_architecture.md](docs/11_privacy_engineering_technical_architecture.md) |
 | LINDDUN threat model | [docs/12_linddun_threat_model.md](docs/12_linddun_threat_model.md) |
